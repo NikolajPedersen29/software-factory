@@ -59,6 +59,9 @@ def prepare_branch(branch):
     sh("git", "clean", "-fd")
     if sh("git", "ls-remote", "--heads", "origin", branch):
         sh("git", "checkout", "-B", branch, f"origin/{branch}")
+        if subprocess.run(["git", "merge", "origin/main", "--no-edit"], cwd=REPO_DIR).returncode != 0:
+            sh("git", "merge", "--abort", check=False)
+            raise RuntimeError(f"{branch} has merge conflicts with main. Close the PR, delete the branch and retry.")
     else:
         sh("git", "checkout", "-B", branch)
 
