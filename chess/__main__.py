@@ -1,10 +1,10 @@
-"""Entry point: `python -m chess` prints the starting board."""
+"""Entry point: `python -m chess` starts a two-player game."""
 
-from chess.board import display_board
+from chess.game import play
 
 
 def main():
-    display_board()
+    play()
 
 
 if __name__ == "__main__":
