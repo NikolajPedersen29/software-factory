@@ -55,6 +55,8 @@ When the tests pass:
 
 ## Headless mode (the runner started you with `claude -p`)
 
+The task and all comments are already in the prompt. Do not run `gh`; it is not allowed in headless mode.
+
 The runner handles the branch, the push and the pull request. Do **not** push or open a pull request yourself. Commit your work on the current branch and end the run as described below. You cannot ask questions interactively — use `STATUS: QUESTION`.
 
 ## Pull request summary
