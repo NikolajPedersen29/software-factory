@@ -61,15 +61,16 @@ def announce(board, player, output):
     return False
 
 
-def play(input_func=input, output=print, board=None, player=WHITE):
+def play(input_func=input, output=print, board=None, player=WHITE, render=board_to_text):
     """Run the game loop until the game is over, a player types 'quit' or input ends.
 
     `board` and `player` let the game start from a given position (default:
-    the starting position with white to move).
+    the starting position with white to move). `render` turns a board into
+    text (default: plain Unicode text).
     """
     if board is None:
         board = starting_board()
-    output(board_to_text(board))
+    output(render(board))
     if announce(board, player, output):
         return
     while True:
@@ -92,7 +93,7 @@ def play(input_func=input, output=print, board=None, player=WHITE):
             output(f"Error: {message}")
             continue
         board = make_move(board, from_square, to_square)
-        output(board_to_text(board))
-        player = BLACK if player == WHITE else WHITE
+        output(render(board))
+        player =BLACK if player == WHITE else WHITE
         if announce(board, player, output):
             return
