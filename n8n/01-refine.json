@@ -2,7 +2,7 @@
   "name": "01-refine",
   "nodes": [
     {
-      "id": "929e730f-0165-4dff-b318-fb2e72110fb1",
+      "id": "1c0cb209-f042-4874-b9d3-00c9d69fca8d",
       "name": "Every 2 minutes",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
@@ -22,7 +22,7 @@
       }
     },
     {
-      "id": "916b22db-02ef-4143-9857-6e520b36c7ac",
+      "id": "634059d0-0ad2-4de3-8be2-cab991b5e33f",
       "name": "Get Ideas",
       "type": "n8n-nodes-base.github",
       "typeVersion": 1.1,
@@ -51,7 +51,7 @@
       }
     },
     {
-      "id": "3ec67238-191c-4542-97e9-91aecc4f237b",
+      "id": "19cd0020-1629-4f5e-b12b-f34ca2ce9a5e",
       "name": "Only my ideas",
       "type": "n8n-nodes-base.filter",
       "typeVersion": 2,
@@ -68,7 +68,7 @@
           },
           "conditions": [
             {
-              "id": "d2f7a236-caab-4005-9ceb-4366fb2c192c",
+              "id": "57fbc65b-8187-414f-95da-9517e6d9e988",
               "leftValue": "={{ $json.user.login }}",
               "rightValue": "NikolajPedersen29",
               "operator": {
@@ -83,7 +83,7 @@
       }
     },
     {
-      "id": "8f8ce258-e1a7-4f37-b32d-9502e33a913e",
+      "id": "a5e6ad1c-0401-4b82-8037-a54d87468468",
       "name": "Idea to task",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -96,7 +96,7 @@
       }
     },
     {
-      "id": "d83a13fd-89bd-443b-8096-344f26253ce9",
+      "id": "2d51063a-ce41-4170-8620-ac1c59bc775c",
       "name": "Get Ready for approval",
       "type": "n8n-nodes-base.github",
       "typeVersion": 1.1,
@@ -125,7 +125,7 @@
       }
     },
     {
-      "id": "814b6dc4-f071-44e3-bd85-25428e11eb19",
+      "id": "d97f99a2-2c9c-48a9-be47-1d6eee6dc933",
       "name": "Only my ready issues",
       "type": "n8n-nodes-base.filter",
       "typeVersion": 2,
@@ -142,7 +142,7 @@
           },
           "conditions": [
             {
-              "id": "3096dc67-e840-4f05-bd75-cbdf4d8f01e9",
+              "id": "089db0cb-eb23-4bc9-9320-61bc02153715",
               "leftValue": "={{ $json.user.login }}",
               "rightValue": "NikolajPedersen29",
               "operator": {
@@ -157,7 +157,7 @@
       }
     },
     {
-      "id": "db1409dd-d73e-45f1-a6de-08b3cbebf32d",
+      "id": "3a42e7b1-b7c6-4f95-a3e7-fc0692c7ff2d",
       "name": "Get comments (ready)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -173,7 +173,7 @@
       }
     },
     {
-      "id": "ea0de37e-1aa1-4f97-9b0b-3bd31870990e",
+      "id": "fbbed627-cda4-4343-85cb-b25a69821ff9",
       "name": "New human comment? (ready)",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -182,11 +182,11 @@
         200
       ],
       "parameters": {
-        "jsCode": "const OWNER = 'NikolajPedersen29';\nconst MARK = '<!-- factory:';\nconst issues = $('Only my ready issues').all().map(i => i.json);\nconst comments = $input.all().map(i => i.json).filter(c => c.issue_url);\nconst out = [];\nfor (const issue of issues) {\n  const cs = comments\n    .filter(c => c.issue_url.endsWith('/issues/' + issue.number))\n    .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));\n  if (!cs.length) continue;\n  const last = cs[cs.length - 1];\n  // Only react when the newest comment is written by the human (not by the factory)\n  if (last.body.includes(MARK) || last.user.login !== OWNER) continue;\n  // Discussion = the latest factory comment + the human comments after it\n  let start = 0;\n  cs.forEach((c, i) => { if (c.body.includes(MARK)) start = i; });\n  const discussion = cs.slice(start).map(c =>\n    (c.body.includes(MARK) ? 'FACTORY (previous version):\\n' : 'HUMAN:\\n') +\n    c.body.replace(/<!-- factory:[a-z]+ -->/g, '').trim()\n  ).join('\\n\\n---\\n\\n');\n  out.push({ json: { number: issue.number, title: issue.title, body: issue.body || '', discussion } });\n}\nreturn out;"
+        "jsCode": "const OWNER = 'NikolajPedersen29';\nconst MARK = '<!-- factory:';\nconst issues = $('Only my ready issues').all().map(i => i.json);\nconst comments = $input.all().map(i => i.json).filter(c => c.issue_url);\nconst out = [];\nfor (const issue of issues) {\n  const cs = comments\n    .filter(c => c.issue_url.endsWith('/issues/' + issue.number))\n    .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));\n  if (!cs.length) continue;\n  const last = cs[cs.length - 1];\n  // Only react when the newest comment is written by the human (not by the factory)\n  if (last.body.includes(MARK) || last.user.login !== OWNER) continue;\n  // Discussion = the latest factory comment + the human comments after it\n  let start = 0;\n  cs.forEach((c, i) => { if (c.body.includes(MARK)) start = i; });\n  const discussion = cs.slice(start).map(c =>\n    (c.body.includes(MARK) ? 'FACTORY (previous version):\\n' : 'HUMAN:\\n') +\n    c.body.replace(/<!-- factory:[a-z]+ -->/g, '').replace(/\\n---\\n_The AI only advises[\\s\\S]*$/, '').trim()\n  ).join('\\n\\n---\\n\\n');\n  out.push({ json: { number: issue.number, title: issue.title, body: issue.body || '', discussion } });\n}\nreturn out;"
       }
     },
     {
-      "id": "501c34dc-cf78-45e4-92d7-12e05e73d0e7",
+      "id": "c2fba7f1-27d3-4e0c-b0c3-320359a1e454",
       "name": "Get Waiting for you",
       "type": "n8n-nodes-base.github",
       "typeVersion": 1.1,
@@ -215,7 +215,7 @@
       }
     },
     {
-      "id": "4df8aa9d-de46-4035-8337-e64d3277a677",
+      "id": "c9beca3c-0bba-43b3-948f-a0b03dcfc867",
       "name": "Only my waiting issues",
       "type": "n8n-nodes-base.filter",
       "typeVersion": 2,
@@ -232,7 +232,7 @@
           },
           "conditions": [
             {
-              "id": "9bf6d632-c177-4c07-8d05-8e4fb9a18956",
+              "id": "993a4f1b-554c-4f8d-8e21-18ce318a37a3",
               "leftValue": "={{ $json.user.login }}",
               "rightValue": "NikolajPedersen29",
               "operator": {
@@ -247,7 +247,7 @@
       }
     },
     {
-      "id": "0d254ea1-3a44-4e5e-932a-c21092f59809",
+      "id": "6873fe8d-d320-484b-8595-bf7a121fa784",
       "name": "Get comments (waiting)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -263,7 +263,7 @@
       }
     },
     {
-      "id": "ba8aa6d7-e998-4b20-a2c8-3b62b39ca752",
+      "id": "c61faa30-528c-44e7-9230-b7335d0f7543",
       "name": "New human comment? (waiting)",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -272,11 +272,11 @@
         420
       ],
       "parameters": {
-        "jsCode": "const OWNER = 'NikolajPedersen29';\nconst MARK = '<!-- factory:';\nconst issues = $('Only my waiting issues').all().map(i => i.json);\nconst comments = $input.all().map(i => i.json).filter(c => c.issue_url);\nconst out = [];\nfor (const issue of issues) {\n  const cs = comments\n    .filter(c => c.issue_url.endsWith('/issues/' + issue.number))\n    .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));\n  if (!cs.length) continue;\n  const last = cs[cs.length - 1];\n  // Only react when the newest comment is written by the human (not by the factory)\n  if (last.body.includes(MARK) || last.user.login !== OWNER) continue;\n  // Discussion = the latest factory comment + the human comments after it\n  let start = 0;\n  cs.forEach((c, i) => { if (c.body.includes(MARK)) start = i; });\n  const discussion = cs.slice(start).map(c =>\n    (c.body.includes(MARK) ? 'FACTORY (previous version):\\n' : 'HUMAN:\\n') +\n    c.body.replace(/<!-- factory:[a-z]+ -->/g, '').trim()\n  ).join('\\n\\n---\\n\\n');\n  out.push({ json: { number: issue.number, title: issue.title, body: issue.body || '', discussion } });\n}\nreturn out;"
+        "jsCode": "const OWNER = 'NikolajPedersen29';\nconst MARK = '<!-- factory:';\nconst issues = $('Only my waiting issues').all().map(i => i.json);\nconst comments = $input.all().map(i => i.json).filter(c => c.issue_url);\nconst out = [];\nfor (const issue of issues) {\n  const cs = comments\n    .filter(c => c.issue_url.endsWith('/issues/' + issue.number))\n    .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));\n  if (!cs.length) continue;\n  const last = cs[cs.length - 1];\n  // Only react when the newest comment is written by the human (not by the factory)\n  if (last.body.includes(MARK) || last.user.login !== OWNER) continue;\n  // Discussion = the latest factory comment + the human comments after it\n  let start = 0;\n  cs.forEach((c, i) => { if (c.body.includes(MARK)) start = i; });\n  const discussion = cs.slice(start).map(c =>\n    (c.body.includes(MARK) ? 'FACTORY (previous version):\\n' : 'HUMAN:\\n') +\n    c.body.replace(/<!-- factory:[a-z]+ -->/g, '').replace(/\\n---\\n_The AI only advises[\\s\\S]*$/, '').trim()\n  ).join('\\n\\n---\\n\\n');\n  out.push({ json: { number: issue.number, title: issue.title, body: issue.body || '', discussion } });\n}\nreturn out;"
       }
     },
     {
-      "id": "deb47d77-746e-4cb4-808e-9a29a7e53a81",
+      "id": "c95b0511-c628-46a5-9e43-70c73a1ac78e",
       "name": "Answered: set Approved",
       "type": "n8n-nodes-base.github",
       "typeVersion": 1.1,
@@ -308,7 +308,7 @@
       }
     },
     {
-      "id": "9b9d7d64-a7bb-487a-90bb-617477a00118",
+      "id": "eca2a93a-52a5-4cef-92ea-84d22d59aaa6",
       "name": "Task to refine",
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
@@ -319,7 +319,7 @@
       "parameters": {}
     },
     {
-      "id": "7f689f7b-ab76-4b20-ab03-80444d447872",
+      "id": "6cb57a2a-9ccd-4a35-ad30-0e9422c11b19",
       "name": "Set Refining",
       "type": "n8n-nodes-base.github",
       "typeVersion": 1.1,
@@ -351,7 +351,7 @@
       }
     },
     {
-      "id": "dafbfff2-5218-4d97-aa91-1fe033936d2f",
+      "id": "c3b9923c-670c-4c2f-a9e1-8d6f3b6ab0ea",
       "name": "Refine task",
       "type": "@n8n/n8n-nodes-langchain.chainLlm",
       "typeVersion": 1.4,
@@ -373,7 +373,7 @@
       }
     },
     {
-      "id": "4fb8b501-3a34-46d8-84ea-28938135d82b",
+      "id": "7fe7f386-a87d-4c01-9994-401ad3decb9d",
       "name": "Ollama Chat Model",
       "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
       "typeVersion": 1,
@@ -390,7 +390,7 @@
       }
     },
     {
-      "id": "c62b1b82-44be-41e4-bafb-5398c179e42c",
+      "id": "4f8ba223-e699-4ca5-9be7-30d54d691a26",
       "name": "Post refined task",
       "type": "n8n-nodes-base.github",
       "typeVersion": 1.1,
@@ -416,7 +416,7 @@
       }
     },
     {
-      "id": "12f227f9-edf5-4e89-9cac-1db4c2fd5baf",
+      "id": "10d75252-5abb-4fd1-bab7-3b08898e048f",
       "name": "Set Ready for approval",
       "type": "n8n-nodes-base.github",
       "typeVersion": 1.1,
