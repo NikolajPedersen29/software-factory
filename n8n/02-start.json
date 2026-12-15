@@ -1,0 +1,404 @@
+{
+  "name": "02-start",
+  "nodes": [
+    {
+      "id": "b4667c13-dbbc-4bc5-94e2-a4c6be78e54e",
+      "name": "Every 2 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "52e30d53-ce80-4d70-9f88-67ebc65daad5",
+      "name": "Get Building",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "owner": {
+          "__rl": true,
+          "value": "NikolajPedersen29",
+          "mode": "name"
+        },
+        "repository": {
+          "__rl": true,
+          "value": "software-factory",
+          "mode": "name"
+        },
+        "resource": "repository",
+        "operation": "getIssues",
+        "returnAll": true,
+        "getRepositoryIssuesFilters": {
+          "labels": "Building",
+          "state": "open"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "967f08ef-7e34-4876-be52-55763bd9b2b7",
+      "name": "Factory has room?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// One task at a time: stop if anything is already Building\nconst busy = $input.all().some(i => i.json.number);\nreturn busy ? [] : [{ json: { room: true } }];"
+      }
+    },
+    {
+      "id": "68f74142-9847-43d5-a34a-fca8682de315",
+      "name": "Get Approved (oldest first)",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "owner": {
+          "__rl": true,
+          "value": "NikolajPedersen29",
+          "mode": "name"
+        },
+        "repository": {
+          "__rl": true,
+          "value": "software-factory",
+          "mode": "name"
+        },
+        "resource": "repository",
+        "operation": "getIssues",
+        "returnAll": true,
+        "getRepositoryIssuesFilters": {
+          "labels": "Approved",
+          "state": "open",
+          "sort": "created",
+          "direction": "asc"
+        }
+      }
+    },
+    {
+      "id": "f3b6b7d1-a718-4bbc-b22b-5476acbf4993",
+      "name": "Only my approved issues",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "74a7f88c-b2c1-4140-8f21-bd18a754de09",
+              "leftValue": "={{ $json.user.login }}",
+              "rightValue": "NikolajPedersen29",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "8bd48483-0152-435c-8355-24458bdb3bc4",
+      "name": "Pick one",
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "maxItems": 1
+      }
+    },
+    {
+      "id": "0d5ee788-2306-43b4-a788-ed9272f98d96",
+      "name": "Set Building",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "owner": {
+          "__rl": true,
+          "value": "NikolajPedersen29",
+          "mode": "name"
+        },
+        "repository": {
+          "__rl": true,
+          "value": "software-factory",
+          "mode": "name"
+        },
+        "resource": "issue",
+        "operation": "edit",
+        "issueNumber": "={{ $json.number }}",
+        "editFields": {
+          "labels": [
+            {
+              "label": "Building"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "783d7ab1-2015-42b0-8ce5-0d15865f71f6",
+      "name": "Get comments",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "url": "=https://api.github.com/repos/NikolajPedersen29/software-factory/issues/{{ $json.number }}/comments?per_page=100",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {}
+      }
+    },
+    {
+      "id": "2596055f-0bb4-4bbb-b938-57bf26b8eedd",
+      "name": "Build spec",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// The spec for the agent = the latest refined task + everything after it (answers, earlier questions)\nconst issue = $('Set Building').first().json;\nconst cs = $input.all().map(i => i.json).filter(c => c.body !== undefined)\n  .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));\nlet start = -1;\ncs.forEach((c, i) => { if (c.body.includes('<!-- factory:refine -->')) start = i; });\nconst kind = b =>\n  b.includes('<!-- factory:refine -->') ? 'SPECIFICATION' :\n  b.includes('<!-- factory:question -->') ? 'YOUR EARLIER QUESTION' :\n  b.includes('<!-- factory:stuck -->') ? 'AN EARLIER RUN WAS STUCK' :\n  b.includes('<!-- factory:') ? 'EARLIER RESULT' : 'HUMAN';\nconst parts = (start >= 0 ? cs.slice(start) : cs)\n  .map(c => '### ' + kind(c.body) + '\\n' + c.body.replace(/<!-- factory:[a-z]+ -->/g, '').trim());\nconst spec = (start < 0 ? '### ORIGINAL ISSUE\\n' + (issue.body || '') + '\\n\\n' : '') + parts.join('\\n\\n');\nreturn [{ json: { number: issue.number, title: issue.title, spec } }];"
+      }
+    },
+    {
+      "id": "6ecea07a-4edd-4d35-8c91-a0ba202cb8b5",
+      "name": "Send task to runner",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1980,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8000/task",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "a022ca2c-3be0-49b6-979b-09a26d6c4fe5",
+      "name": "Runner unreachable: comment",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2200,
+        200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.github.com/repos/NikolajPedersen29/software-factory/issues/{{ $('Build spec').item.json.number }}/comments",
+        "options": {},
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ body: '<!-- factory:stuck -->\\n## 🛑 Stuck\\nThe runner could not start the task: ' + ($json.error?.message || 'no answer') + '\\n\\nStart the runner and move the task to **Approved** to retry.' }) }}"
+      }
+    },
+    {
+      "id": "07ec7f46-bbf3-43d1-8cc6-d9d387ca3500",
+      "name": "Set Stuck",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1.1,
+      "position": [
+        2420,
+        200
+      ],
+      "parameters": {
+        "owner": {
+          "__rl": true,
+          "value": "NikolajPedersen29",
+          "mode": "name"
+        },
+        "repository": {
+          "__rl": true,
+          "value": "software-factory",
+          "mode": "name"
+        },
+        "resource": "issue",
+        "operation": "edit",
+        "issueNumber": "={{ $('Build spec').item.json.number }}",
+        "editFields": {
+          "labels": [
+            {
+              "label": "Stuck"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every 2 minutes": {
+      "main": [
+        [
+          {
+            "node": "Get Building",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Building": {
+      "main": [
+        [
+          {
+            "node": "Factory has room?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Factory has room?": {
+      "main": [
+        [
+          {
+            "node": "Get Approved (oldest first)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Approved (oldest first)": {
+      "main": [
+        [
+          {
+            "node": "Only my approved issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Only my approved issues": {
+      "main": [
+        [
+          {
+            "node": "Pick one",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick one": {
+      "main": [
+        [
+          {
+            "node": "Set Building",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Building": {
+      "main": [
+        [
+          {
+            "node": "Get comments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get comments": {
+      "main": [
+        [
+          {
+            "node": "Build spec",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build spec": {
+      "main": [
+        [
+          {
+            "node": "Send task to runner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Runner unreachable: comment": {
+      "main": [
+        [
+          {
+            "node": "Set Stuck",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send task to runner": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Runner unreachable: comment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

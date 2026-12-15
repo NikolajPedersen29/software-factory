@@ -1,0 +1,654 @@
+{
+  "name": "01-refine",
+  "nodes": [
+    {
+      "id": "929e730f-0165-4dff-b318-fb2e72110fb1",
+      "name": "Every 2 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "916b22db-02ef-4143-9857-6e520b36c7ac",
+      "name": "Get Ideas",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "owner": {
+          "__rl": true,
+          "value": "NikolajPedersen29",
+          "mode": "name"
+        },
+        "repository": {
+          "__rl": true,
+          "value": "software-factory",
+          "mode": "name"
+        },
+        "resource": "repository",
+        "operation": "getIssues",
+        "returnAll": true,
+        "getRepositoryIssuesFilters": {
+          "labels": "Ideas",
+          "state": "open"
+        }
+      }
+    },
+    {
+      "id": "3ec67238-191c-4542-97e9-91aecc4f237b",
+      "name": "Only my ideas",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "d2f7a236-caab-4005-9ceb-4366fb2c192c",
+              "leftValue": "={{ $json.user.login }}",
+              "rightValue": "NikolajPedersen29",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "8f8ce258-e1a7-4f37-b32d-9502e33a913e",
+      "name": "Idea to task",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().map(i => ({ json: { number: i.json.number, title: i.json.title, body: i.json.body || '', discussion: '' } }));"
+      }
+    },
+    {
+      "id": "d83a13fd-89bd-443b-8096-344f26253ce9",
+      "name": "Get Ready for approval",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        200
+      ],
+      "parameters": {
+        "owner": {
+          "__rl": true,
+          "value": "NikolajPedersen29",
+          "mode": "name"
+        },
+        "repository": {
+          "__rl": true,
+          "value": "software-factory",
+          "mode": "name"
+        },
+        "resource": "repository",
+        "operation": "getIssues",
+        "returnAll": true,
+        "getRepositoryIssuesFilters": {
+          "labels": "Ready for approval",
+          "state": "open"
+        }
+      }
+    },
+    {
+      "id": "814b6dc4-f071-44e3-bd85-25428e11eb19",
+      "name": "Only my ready issues",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2,
+      "position": [
+        440,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "3096dc67-e840-4f05-bd75-cbdf4d8f01e9",
+              "leftValue": "={{ $json.user.login }}",
+              "rightValue": "NikolajPedersen29",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "db1409dd-d73e-45f1-a6de-08b3cbebf32d",
+      "name": "Get comments (ready)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        200
+      ],
+      "parameters": {
+        "url": "=https://api.github.com/repos/NikolajPedersen29/software-factory/issues/{{ $json.number }}/comments?per_page=100",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {}
+      }
+    },
+    {
+      "id": "ea0de37e-1aa1-4f97-9b0b-3bd31870990e",
+      "name": "New human comment? (ready)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        200
+      ],
+      "parameters": {
+        "jsCode": "const OWNER = 'NikolajPedersen29';\nconst MARK = '<!-- factory:';\nconst issues = $('Only my ready issues').all().map(i => i.json);\nconst comments = $input.all().map(i => i.json).filter(c => c.issue_url);\nconst out = [];\nfor (const issue of issues) {\n  const cs = comments\n    .filter(c => c.issue_url.endsWith('/issues/' + issue.number))\n    .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));\n  if (!cs.length) continue;\n  const last = cs[cs.length - 1];\n  // Only react when the newest comment is written by the human (not by the factory)\n  if (last.body.includes(MARK) || last.user.login !== OWNER) continue;\n  // Discussion = the latest factory comment + the human comments after it\n  let start = 0;\n  cs.forEach((c, i) => { if (c.body.includes(MARK)) start = i; });\n  const discussion = cs.slice(start).map(c =>\n    (c.body.includes(MARK) ? 'FACTORY (previous version):\\n' : 'HUMAN:\\n') +\n    c.body.replace(/<!-- factory:[a-z]+ -->/g, '').trim()\n  ).join('\\n\\n---\\n\\n');\n  out.push({ json: { number: issue.number, title: issue.title, body: issue.body || '', discussion } });\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "501c34dc-cf78-45e4-92d7-12e05e73d0e7",
+      "name": "Get Waiting for you",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        420
+      ],
+      "parameters": {
+        "owner": {
+          "__rl": true,
+          "value": "NikolajPedersen29",
+          "mode": "name"
+        },
+        "repository": {
+          "__rl": true,
+          "value": "software-factory",
+          "mode": "name"
+        },
+        "resource": "repository",
+        "operation": "getIssues",
+        "returnAll": true,
+        "getRepositoryIssuesFilters": {
+          "labels": "Waiting for you",
+          "state": "open"
+        }
+      }
+    },
+    {
+      "id": "4df8aa9d-de46-4035-8337-e64d3277a677",
+      "name": "Only my waiting issues",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2,
+      "position": [
+        440,
+        420
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "9bf6d632-c177-4c07-8d05-8e4fb9a18956",
+              "leftValue": "={{ $json.user.login }}",
+              "rightValue": "NikolajPedersen29",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "0d254ea1-3a44-4e5e-932a-c21092f59809",
+      "name": "Get comments (waiting)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        420
+      ],
+      "parameters": {
+        "url": "=https://api.github.com/repos/NikolajPedersen29/software-factory/issues/{{ $json.number }}/comments?per_page=100",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {}
+      }
+    },
+    {
+      "id": "ba8aa6d7-e998-4b20-a2c8-3b62b39ca752",
+      "name": "New human comment? (waiting)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        420
+      ],
+      "parameters": {
+        "jsCode": "const OWNER = 'NikolajPedersen29';\nconst MARK = '<!-- factory:';\nconst issues = $('Only my waiting issues').all().map(i => i.json);\nconst comments = $input.all().map(i => i.json).filter(c => c.issue_url);\nconst out = [];\nfor (const issue of issues) {\n  const cs = comments\n    .filter(c => c.issue_url.endsWith('/issues/' + issue.number))\n    .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));\n  if (!cs.length) continue;\n  const last = cs[cs.length - 1];\n  // Only react when the newest comment is written by the human (not by the factory)\n  if (last.body.includes(MARK) || last.user.login !== OWNER) continue;\n  // Discussion = the latest factory comment + the human comments after it\n  let start = 0;\n  cs.forEach((c, i) => { if (c.body.includes(MARK)) start = i; });\n  const discussion = cs.slice(start).map(c =>\n    (c.body.includes(MARK) ? 'FACTORY (previous version):\\n' : 'HUMAN:\\n') +\n    c.body.replace(/<!-- factory:[a-z]+ -->/g, '').trim()\n  ).join('\\n\\n---\\n\\n');\n  out.push({ json: { number: issue.number, title: issue.title, body: issue.body || '', discussion } });\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "deb47d77-746e-4cb4-808e-9a29a7e53a81",
+      "name": "Answered: set Approved",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        420
+      ],
+      "parameters": {
+        "owner": {
+          "__rl": true,
+          "value": "NikolajPedersen29",
+          "mode": "name"
+        },
+        "repository": {
+          "__rl": true,
+          "value": "software-factory",
+          "mode": "name"
+        },
+        "resource": "issue",
+        "operation": "edit",
+        "issueNumber": "={{ $json.number }}",
+        "editFields": {
+          "labels": [
+            {
+              "label": "Approved"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "9b9d7d64-a7bb-487a-90bb-617477a00118",
+      "name": "Task to refine",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        100
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "7f689f7b-ab76-4b20-ab03-80444d447872",
+      "name": "Set Refining",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        100
+      ],
+      "parameters": {
+        "owner": {
+          "__rl": true,
+          "value": "NikolajPedersen29",
+          "mode": "name"
+        },
+        "repository": {
+          "__rl": true,
+          "value": "software-factory",
+          "mode": "name"
+        },
+        "resource": "issue",
+        "operation": "edit",
+        "issueNumber": "={{ $('Task to refine').item.json.number }}",
+        "editFields": {
+          "labels": [
+            {
+              "label": "Refining"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "dafbfff2-5218-4d97-aa91-1fe033936d2f",
+      "name": "Refine task",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.4,
+      "position": [
+        1540,
+        100
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "=Issue #{{ $('Task to refine').item.json.number }}: {{ $('Task to refine').item.json.title }}\n\nRough task written by the human:\n{{ $('Task to refine').item.json.body || '(no description)' }}\n\n{{ $('Task to refine').item.json.discussion ? 'Earlier discussion (your previous version and the human\\'s answers). Update the task using the human\\'s answers:\\n\\n' + $('Task to refine').item.json.discussion : '' }}",
+        "messages": {
+          "messageValues": [
+            {
+              "type": "SystemMessagePromptTemplate",
+              "message": "You are the refinement step in a software factory. A human writes rough ideas as GitHub issues. Your job is to rewrite ONE rough idea into a plain, unambiguous task that a coding agent (Claude Code) can build without guessing.\n\nRepository context:\n- The product is a chess game for two players on one machine, written in Python 3.12, in the folder chess/.\n- Tests use pytest and live in chess/tests/.\n- The factory itself (n8n workflows in n8n/, the runner in runner/) may also be the subject of a task.\n\nRules:\n1. You advise, you never approve. Never say the task is approved or ready to build. Only the human approves.\n2. Do not invent requirements. If something important is unclear, write your best assumption in the spec AND ask about it under \"Open questions\".\n3. Ask at most 5 questions, and only questions whose answer changes what gets built.\n4. Every acceptance criterion must be checkable by an automated test or one concrete manual step. Use the form \"Given ..., when ..., then ...\".\n5. Keep the task small enough for one pull request. If the idea is too big, say so under \"Open questions\" and suggest how to split it.\n6. If the task needs other tasks first (for example a computer opponent needs the move rules), list them under \"Depends on\".\n7. If there is earlier discussion (your previous version and the human's comments), update the task using the human's answers. The human's comments always win over your previous version. Remove questions that have been answered.\n8. Write in English. Output ONLY the filled-in template below, in Markdown. No text before or after it.\n\nTemplate:\n\n## Title\n<short imperative title>\n\n## Goal\n<what to build, 1-3 sentences>\n\n## Why\n<why the task exists>\n\n## Depends on\n- <#N title> or \"None\"\n\n## Scope\n### In scope\n- ...\n### Out of scope\n- ...\n\n## Constraints\n- Python 3.12, standard library only unless stated otherwise\n- Game code lives in chess/, tests in chess/tests/ (pytest)\n- Do not change existing tests unless this task says so\n- <task-specific constraints>\n\n## Acceptance criteria\n- [ ] AC1: Given ..., when ..., then ...\n\n## Test plan\n- Automated: ...\n- Manual: ...\n\n## Open questions\n1. <question> - Assumption if not answered: <assumption>"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "4fb8b501-3a34-46d8-84ea-28938135d82b",
+      "name": "Ollama Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [
+        1540,
+        320
+      ],
+      "parameters": {
+        "model": "qwen2.5:7b",
+        "options": {
+          "temperature": 0.2,
+          "numCtx": 8192
+        }
+      }
+    },
+    {
+      "id": "c62b1b82-44be-41e4-bafb-5398c179e42c",
+      "name": "Post refined task",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        100
+      ],
+      "parameters": {
+        "owner": {
+          "__rl": true,
+          "value": "NikolajPedersen29",
+          "mode": "name"
+        },
+        "repository": {
+          "__rl": true,
+          "value": "software-factory",
+          "mode": "name"
+        },
+        "resource": "issue",
+        "operation": "createComment",
+        "issueNumber": "={{ $('Task to refine').item.json.number }}",
+        "body": "=<!-- factory:refine -->\n## 🤖 Refined task (AI suggestion)\n\n{{ $json.text }}\n\n---\n_The AI only advises. Comment to discuss (the task goes back to Refining), or set the label **Approved** when you are happy._"
+      }
+    },
+    {
+      "id": "12f227f9-edf5-4e89-9cac-1db4c2fd5baf",
+      "name": "Set Ready for approval",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1.1,
+      "position": [
+        1980,
+        100
+      ],
+      "parameters": {
+        "owner": {
+          "__rl": true,
+          "value": "NikolajPedersen29",
+          "mode": "name"
+        },
+        "repository": {
+          "__rl": true,
+          "value": "software-factory",
+          "mode": "name"
+        },
+        "resource": "issue",
+        "operation": "edit",
+        "issueNumber": "={{ $('Task to refine').item.json.number }}",
+        "editFields": {
+          "labels": [
+            {
+              "label": "Ready for approval"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every 2 minutes": {
+      "main": [
+        [
+          {
+            "node": "Get Ideas",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get Ready for approval",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get Waiting for you",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Ideas": {
+      "main": [
+        [
+          {
+            "node": "Only my ideas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Only my ideas": {
+      "main": [
+        [
+          {
+            "node": "Idea to task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Idea to task": {
+      "main": [
+        [
+          {
+            "node": "Task to refine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Ready for approval": {
+      "main": [
+        [
+          {
+            "node": "Only my ready issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Only my ready issues": {
+      "main": [
+        [
+          {
+            "node": "Get comments (ready)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get comments (ready)": {
+      "main": [
+        [
+          {
+            "node": "New human comment? (ready)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New human comment? (ready)": {
+      "main": [
+        [
+          {
+            "node": "Task to refine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Waiting for you": {
+      "main": [
+        [
+          {
+            "node": "Only my waiting issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Only my waiting issues": {
+      "main": [
+        [
+          {
+            "node": "Get comments (waiting)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get comments (waiting)": {
+      "main": [
+        [
+          {
+            "node": "New human comment? (waiting)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New human comment? (waiting)": {
+      "main": [
+        [
+          {
+            "node": "Answered: set Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Task to refine": {
+      "main": [
+        [
+          {
+            "node": "Set Refining",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Refining": {
+      "main": [
+        [
+          {
+            "node": "Refine task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Refine task": {
+      "main": [
+        [
+          {
+            "node": "Post refined task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post refined task": {
+      "main": [
+        [
+          {
+            "node": "Set Ready for approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Refine task",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

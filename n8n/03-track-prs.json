@@ -1,0 +1,154 @@
+{
+  "name": "03-track-prs",
+  "nodes": [
+    {
+      "id": "5fa5bd70-a510-4e91-ba6e-5519d250b128",
+      "name": "Every 2 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "4c39e6a4-d9dc-4dd4-bc4a-f1f92f1a5b93",
+      "name": "Get pull requests",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "url": "https://api.github.com/repos/NikolajPedersen29/software-factory/pulls?state=all&per_page=50",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {}
+      }
+    },
+    {
+      "id": "75fcadab-0559-4494-b523-be6758185763",
+      "name": "Get all issues",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "url": "https://api.github.com/repos/NikolajPedersen29/software-factory/issues?state=all&per_page=100",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "bfee7969-bc57-4a27-83c5-f531e4b3e994",
+      "name": "Decide new state",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Links pull requests to issues by branch name issue-N\nconst prs = $('Get pull requests').all().map(i => i.json).filter(p => p.head);\nconst issues = $input.all().map(i => i.json).filter(i => i.number && !i.pull_request);\nconst out = [];\nfor (const issue of issues) {\n  const labels = (issue.labels || []).map(l => l.name);\n  if (labels.includes('Done')) continue;\n  const pr = prs.find(p => p.head.ref === 'issue-' + issue.number && p.merged_at);\n  if (issue.state === 'closed' || pr) {\n    out.push({ json: { number: issue.number, label: 'Done', state: 'closed', why: pr ? 'PR #' + pr.number + ' merged' : 'issue closed' } });\n  }\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "ac16fe2c-bb52-40ef-a8d8-2e21dda9c988",
+      "name": "Set Done",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "owner": {
+          "__rl": true,
+          "value": "NikolajPedersen29",
+          "mode": "name"
+        },
+        "repository": {
+          "__rl": true,
+          "value": "software-factory",
+          "mode": "name"
+        },
+        "resource": "issue",
+        "operation": "edit",
+        "issueNumber": "={{ $json.number }}",
+        "editFields": {
+          "labels": [
+            {
+              "label": "Done"
+            }
+          ],
+          "state": "closed"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every 2 minutes": {
+      "main": [
+        [
+          {
+            "node": "Get pull requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get pull requests": {
+      "main": [
+        [
+          {
+            "node": "Get all issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get all issues": {
+      "main": [
+        [
+          {
+            "node": "Decide new state",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide new state": {
+      "main": [
+        [
+          {
+            "node": "Set Done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

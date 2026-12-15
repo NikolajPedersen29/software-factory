@@ -1,0 +1,247 @@
+{
+  "name": "04-collect-results",
+  "nodes": [
+    {
+      "id": "f35e484e-57bd-4741-9a6f-436713380e61",
+      "name": "Every minute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a09402d5-a1d9-461d-8230-a905cea0c466",
+      "name": "Get results from runner",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://host.docker.internal:8000/results",
+        "options": {}
+      }
+    },
+    {
+      "id": "229e8dd2-d6f2-4b49-8c3e-91fd2c9a6675",
+      "name": "Prepare outputs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Turn a runner result into a comment, labels and (if done) a pull request\nconst out = [];\nfor (const { json: r } of $input.all()) {\n  if (!r.number) continue;\n  const tests = '```\\n' + (r.test_output || '(no output)').trim() + '\\n```';\n  const flagged = (r.flagged_files || []).length > 0;\n  const warning = flagged\n    ? '\\n\\n> ⚠️ **Flagged:** this change modifies existing tests or .github/: ' + r.flagged_files.join(', ') +\n      '. The agent may have made the tests pass by changing the tests. Review these files carefully.'\n    : '';\n  let comment, labels;\n  if (r.status === 'done') {\n    comment = '<!-- factory:result -->\\n## ✅ The agent is done (' + r.minutes + ' min)\\nThe pull request is ready for your review.' + warning;\n    labels = flagged ? ['Your QA', 'Flagged'] : ['Your QA'];\n  } else if (r.status === 'question') {\n    comment = '<!-- factory:question -->\\n## ❓ The agent has a question\\n' + r.detail +\n      '\\n\\n_Answer in a comment. The task then goes back to **Approved** and the agent continues on branch ' + r.branch + '._';\n    labels = ['Waiting for you'];\n  } else {\n    comment = '<!-- factory:stuck -->\\n## 🛑 Stuck (' + r.minutes + ' min)\\n' + r.detail +\n      '\\n\\n<details><summary>Test result (run by the runner)</summary>\\n\\n' + tests + '\\n</details>' +\n      '\\n\\n_Move the task to **Approved** to retry, or close the issue to drop it._';\n    labels = ['Stuck'];\n  }\n  const prBody = 'Closes #' + r.number + '\\n\\n' + (r.summary || '') +\n    '\\n\\n## Test result (run by the runner, not the agent)\\n' + (r.tests_passed ? '✅ passed' : '❌ failed') + '\\n' + tests + warning;\n  out.push({ json: { ...r, comment, labels, pr: { title: 'Issue #' + r.number + ': ' + r.title, head: r.branch, base: 'main', body: prBody } } });\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "7a4d81d6-a115-47c1-8250-682a36c2f05a",
+      "name": "Done?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "6b8cc6cd-def4-4980-adbc-6a5692861e31",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "done",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "aefb528c-a85a-46a9-9510-eaee83edac24",
+      "name": "Open pull request",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        -100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.github.com/repos/NikolajPedersen29/software-factory/pulls",
+        "options": {},
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Prepare outputs').item.json.pr) }}"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "9b503059-d714-4025-860f-f52e33249e42",
+      "name": "Continue",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "89246373-f667-4889-bd42-f4455b561788",
+      "name": "Comment on issue",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.github.com/repos/NikolajPedersen29/software-factory/issues/{{ $('Prepare outputs').item.json.number }}/comments",
+        "options": {},
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ body: $('Prepare outputs').item.json.comment }) }}"
+      }
+    },
+    {
+      "id": "3053df21-9d51-41cf-8d97-edb118d05f4a",
+      "name": "Set labels",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://api.github.com/repos/NikolajPedersen29/software-factory/issues/{{ $('Prepare outputs').item.json.number }}/labels",
+        "options": {},
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ labels: $('Prepare outputs').item.json.labels }) }}"
+      }
+    }
+  ],
+  "connections": {
+    "Get results from runner": {
+      "main": [
+        [
+          {
+            "node": "Prepare outputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare outputs": {
+      "main": [
+        [
+          {
+            "node": "Done?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Open pull request": {
+      "main": [
+        [
+          {
+            "node": "Continue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Continue": {
+      "main": [
+        [
+          {
+            "node": "Comment on issue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Comment on issue": {
+      "main": [
+        [
+          {
+            "node": "Set labels",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Done?": {
+      "main": [
+        [
+          {
+            "node": "Open pull request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Continue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every minute": {
+      "main": [
+        [
+          {
+            "node": "Get results from runner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
