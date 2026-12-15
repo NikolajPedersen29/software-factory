@@ -32,12 +32,13 @@ gh issue view N --comments
 6. **Do not change or delete existing tests** unless the task says so. Never make a test pass by weakening it.
 7. Use only the Python standard library (plus pytest for tests) unless the task allows more.
 8. Run the tests before you finish:
+9. The game must always be runnable with `python -m chess` (chess/__main__.py). If your task changes what the player sees, update it.
 
    ```bash
    python -m pytest chess/tests -q
    ```
 
-9. Never read or print secrets (`.env`, tokens, SSH keys), never change `.github/`, never merge pull requests.
+10. Never read or print secrets (`.env`, tokens, SSH keys), never change `.github/`, never merge pull requests.
 
 ## Interactive mode (a human started you in VS Code / terminal)
 
