@@ -4,6 +4,7 @@ import os
 import sys
 
 from chess.board import board_to_text
+from chess.clock import DEFAULT_TIME_LIMIT
 from chess.game import play
 from chess.style import board_to_coloured_text
 
@@ -21,7 +22,7 @@ def choose_renderer(stream=None, environ=None):
 
 
 def main():
-    play(render=choose_renderer())
+    play(render=choose_renderer(), time_limit=DEFAULT_TIME_LIMIT)
 
 
 if __name__ == "__main__":
