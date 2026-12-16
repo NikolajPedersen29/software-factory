@@ -7,6 +7,9 @@ After each move the game announces check, and ends on checkmate or stalemate.
 With a ``time_limit`` each player has a total clock for the whole game (no
 increment). Both clocks are shown before each move; a player whose own clock
 reaches 0 loses.
+
+With a ``stats_path`` the totals are shown when the game starts and the result
+(win or draw) is added to that file when the game ends. A quit is not saved.
 """
 
 import time
@@ -15,6 +18,7 @@ from chess.board import board_to_text, starting_board
 from chess.check import game_status, leaves_king_in_check
 from chess.clock import ChessClock
 from chess.moves import is_legal_move, make_move, parse_square
+from chess.stats import BLACK_WINS, DRAW, WHITE_WINS, format_stats, load_stats, save_result
 
 WHITE = "white"
 BLACK = "black"
@@ -51,21 +55,27 @@ def check_move(board, player, from_square, to_square):
 def announce(board, player, output):
     """Announce check, checkmate or stalemate for `player` (the side to move).
 
-    Returns True if the game is over.
+    Returns the result ('White wins', 'Black wins' or 'Draw') if the game is
+    over, else None.
     """
     status = game_status(board, player)
     if status == "checkmate":
         winner = BLACK if player == WHITE else WHITE
         output(f"Checkmate! {winner.capitalize()} wins.")
         output("Game over.")
-        return True
+        return win_result(winner)
     if status == "stalemate":
         output("Stalemate! The game is a draw.")
         output("Game over.")
-        return True
+        return DRAW
     if status == "check":
         output("Check!")
-    return False
+    return None
+
+
+def win_result(winner):
+    """Return the statistics result for a win by `winner` ('white' or 'black')."""
+    return WHITE_WINS if winner == WHITE else BLACK_WINS
 
 
 def play(
@@ -76,8 +86,13 @@ def play(
     render=board_to_text,
     time_limit=None,
     clock=time.monotonic,
+    stats_path=None,
 ):
     """Run the game loop until the game is over, a player types 'quit' or input ends.
+
+    Returns the result ('White wins', 'Black wins' or 'Draw'), or None if the
+    game was quit. With `stats_path` the totals in that file are shown first
+    and a finished game's result is added to it (None: no statistics).
 
     `board` and `player` let the game start from a given position (default:
     the starting position with white to move). `render` turns a board into
@@ -85,12 +100,23 @@ def play(
     seconds on each player's clock (None: untimed game). `clock` returns the
     current time in seconds; tests can pass a fake clock.
     """
+    if stats_path is not None:
+        output(format_stats(load_stats(stats_path)))
+    result = _run_game(input_func, output, board, player, render, time_limit, clock)
+    if result is not None and stats_path is not None:
+        save_result(result, stats_path)
+    return result
+
+
+def _run_game(input_func, output, board, player, render, time_limit, clock):
+    """The game loop itself; returns the result, or None if the game was quit."""
     if board is None:
         board = starting_board()
     chess_clock = None if time_limit is None else ChessClock(time_limit, clock)
     output(render(board))
-    if announce(board, player, output):
-        return
+    result = announce(board, player, output)
+    if result:
+        return result
     while True:
         if chess_clock:
             output(chess_clock.display())
@@ -100,16 +126,16 @@ def play(
         except EOFError:
             output("")
             output("Game ended.")
-            return
+            return None
         if chess_clock and chess_clock.stop(player):
             winner = BLACK if player == WHITE else WHITE
             output(chess_clock.display())
             output(f"{player.capitalize()}'s time is up! {winner.capitalize()} wins.")
             output("Game over.")
-            return
+            return win_result(winner)
         if text.strip().lower() == "quit":
             output("Game ended.")
-            return
+            return None
         try:
             from_square, to_square = parse_move(text)
         except ValueError as error:
@@ -122,5 +148,6 @@ def play(
         board = make_move(board, from_square, to_square)
         output(render(board))
         player =BLACK if player == WHITE else WHITE
-        if announce(board, player, output):
-            return
+        result = announce(board, player, output)
+        if result:
+            return result
