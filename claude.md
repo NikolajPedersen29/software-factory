@@ -32,12 +32,12 @@ gh issue view N --comments
 6. **Do not change or delete existing tests** unless the task says so. Never make a test pass by weakening it.
 7. Use only the Python standard library (plus pytest for tests) unless the task allows more.
 8. Run the tests before you finish:
-9. The game must always be runnable with `python -m chess` (chess/__main__.py). If your task changes what the player sees, update it.
 
    ```bash
    python -m pytest chess/tests -q
    ```
 
+9. The game must always be runnable with `python -m chess` (chess/__main__.py). If your task changes what the player sees, update it.
 10. Never read or print secrets (`.env`, tokens, SSH keys), never change `.github/`, never merge pull requests.
 
 ## Interactive mode (a human started you in VS Code / terminal)
@@ -56,9 +56,11 @@ When the tests pass:
 
 ## Headless mode (the runner started you with `claude -p`)
 
-The task and all comments are already in the prompt. Do not run `gh`; it is not allowed in headless mode.
+You run in a container on a closed network. The task and all comments are already in the prompt.
 
-The runner handles the branch, the push and the pull request. Do **not** push or open a pull request yourself. Commit your work on the current branch and end the run as described below. You cannot ask questions interactively — use `STATUS: QUESTION`.
+- Do not run `gh` or `git`. They are not available and not allowed.
+- The runner commits, pushes and opens the pull request for you. Just leave your changes in the files.
+- You cannot ask questions interactively — use `STATUS: QUESTION`.
 
 ## Pull request summary
 
