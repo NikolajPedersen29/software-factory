@@ -31,11 +31,19 @@ def is_light_square(row, col):
     return (row + col) % 2 == 0
 
 
+def piece_foreground(piece):
+    """Return the ANSI foreground code for a piece.
+
+    The colour depends only on the player (upper case = white, lower case = black),
+    never on the square the piece stands on.
+    """
+    return WHITE_PIECE_FG if piece.isupper() else BLACK_PIECE_FG
+
+
 def piece_colours(piece):
     """Return (foreground, background) ANSI codes for a piece drawn on its own."""
-    if piece.isupper():
-        return WHITE_PIECE_FG, WHITE_PIECE_BG
-    return BLACK_PIECE_FG, BLACK_PIECE_BG
+    bg = WHITE_PIECE_BG if piece.isupper() else BLACK_PIECE_BG
+    return piece_foreground(piece), bg
 
 
 def _glyph(piece):
@@ -55,8 +63,7 @@ def render_square(piece, light):
     bg = LIGHT_SQUARE_BG if light else DARK_SQUARE_BG
     if piece is None:
         return f"{bg}   {RESET}"
-    fg = WHITE_PIECE_FG if piece.isupper() else BLACK_PIECE_FG
-    return f"{bg}{fg} {_glyph(piece)} {RESET}"
+    return f"{bg}{piece_foreground(piece)} {_glyph(piece)} {RESET}"
 
 
 def board_to_coloured_text(board=None):
