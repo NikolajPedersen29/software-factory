@@ -1,0 +1,19 @@
+# Closed network for the coding agent.
+# factory-agent-net is internal: containers on it cannot reach the internet.
+# The only way out is the egress proxy, which only allows *.anthropic.com.
+services:
+  egress:
+    image: ubuntu/squid:latest
+    volumes:
+      - ./agent/squid.conf:/etc/squid/squid.conf:ro
+    networks:
+      - agent-net
+      - internet
+    restart: unless-stopped
+
+networks:
+  agent-net:
+    name: factory-agent-net
+    internal: true
+  internet:
+    name: factory-internet
