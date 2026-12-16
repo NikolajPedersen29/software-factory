@@ -1,10 +1,16 @@
 """
-Factory runner (Basic B).
+Factory runner (Basic B + Advanced).
 
 n8n calls this small HTTP service. It does only what n8n cannot do:
-check out the repository on branch issue-N, start Claude Code headless with the
-task, check the result itself, push the branch and report back:
+check out the repository on branch issue-N, start Claude Code with the task,
+check the result itself, commit and push the branch, and report back:
 done, question or stuck.
+
+Advanced: the agent runs in its own Docker container on a closed network
+(factory-agent-net). It can reach the model through the egress proxy and
+nothing else. It never sees .git, the GitHub token or your SSH keys.
+Only the runner commits and pushes. The tests also run in a container,
+without any network, so the agent's code never runs directly on your machine.
 
 Start:  uvicorn runner:app --host 127.0.0.1 --port 8000
 """
@@ -14,21 +20,34 @@ import signal
 import subprocess
 import threading
 import time
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
+# Load runner/.env (CLAUDE_CODE_OAUTH_TOKEN=...). The file is git-ignored.
+_env = Path(__file__).with_name(".env")
+if _env.exists():
+    for _line in _env.read_text().splitlines():
+        if "=" in _line and not _line.lstrip().startswith("#"):
+            _k, _v = _line.split("=", 1)
+            os.environ.setdefault(_k.strip(), _v.strip())
+
 # A separate clone that only the runner uses, so the agent never touches your own working copy
 REPO_DIR = os.environ.get("FACTORY_REPO", os.path.expanduser("~/factory-workspace/software-factory"))
 TIMEOUT_SECONDS = int(os.environ.get("FACTORY_TIMEOUT", 30 * 60))
-TEST_CMD = ["python", "-m", "pytest", "chess/tests", "-q"]
+USE_DOCKER = os.environ.get("FACTORY_DOCKER", "1") == "1"   # FACTORY_DOCKER=0 = Basic B (agent on your machine)
+AGENT_IMAGE = os.environ.get("FACTORY_AGENT_IMAGE", "factory-agent")
+AGENT_NETWORK = "factory-agent-net"
+PROXY = "http://egress:3128"
 
-# What the agent may do without asking. Everything else is refused in headless mode.
+# Git never runs hooks from the repository: the agent cannot plant code that git would run on your machine.
+GIT = ["git", "-c", "core.hooksPath=/dev/null"]
+
+# What the agent may do without asking. No git, no network commands, no gh.
 ALLOWED_TOOLS = ",".join([
     "Read", "Edit", "Write", "Glob", "Grep",
     "Bash(python -m pytest:*)",
-    "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)",
-    "Bash(git add:*)", "Bash(git commit:*)",
     "Bash(ls:*)",
 ])
 
@@ -45,6 +64,8 @@ class Task(BaseModel):
 
 
 def sh(*cmd, check=True):
+    if cmd[0] == "git":
+        cmd = (*GIT, *cmd[1:])
     r = subprocess.run(cmd, cwd=REPO_DIR, capture_output=True, text=True)
     if check and r.returncode != 0:
         raise RuntimeError(f"{' '.join(cmd)} failed: {r.stderr.strip()}")
@@ -59,7 +80,7 @@ def prepare_branch(branch):
     sh("git", "clean", "-fd")
     if sh("git", "ls-remote", "--heads", "origin", branch):
         sh("git", "checkout", "-B", branch, f"origin/{branch}")
-        if subprocess.run(["git", "merge", "origin/main", "--no-edit"], cwd=REPO_DIR).returncode != 0:
+        if subprocess.run([*GIT, "merge", "origin/main", "--no-edit"], cwd=REPO_DIR).returncode != 0:
             sh("git", "merge", "--abort", check=False)
             raise RuntimeError(f"{branch} has merge conflicts with main. Close the PR, delete the branch and retry.")
     else:
@@ -76,15 +97,37 @@ Human comments win over the specification.
 
 {task.spec}
 
-Follow CLAUDE.md. Build the task, write and run the tests, and commit on the current branch.
-Do not push and do not open a pull request.
+Follow CLAUDE.md. Build the task and write and run the tests.
+Do not use git: the runner commits and pushes your work.
 End with exactly one STATUS line."""
+
+
+def container(name, network, *command, env=()):
+    """docker run with the repository mounted, .git hidden, and as few rights as possible."""
+    return [
+        "docker", "run", "--rm", "-i", "--name", name,
+        "--network", network, *env,
+        "-v", f"{REPO_DIR}:/work", "--mount", "type=tmpfs,destination=/work/.git",
+        "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+        "--memory", "2g", "--pids-limit", "256",
+        *command,
+    ]
+
+
+def agent_command():
+    claude = ["claude", "-p", "--permission-mode", "acceptEdits", "--allowedTools", ALLOWED_TOOLS]
+    if not USE_DOCKER:
+        return claude
+    env = ["-e", "CLAUDE_CODE_OAUTH_TOKEN",          # value comes from the runner's environment
+           "-e", f"HTTPS_PROXY={PROXY}", "-e", f"HTTP_PROXY={PROXY}",
+           "-e", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"]
+    return container("factory-agent", AGENT_NETWORK, AGENT_IMAGE, *claude, env=env)
 
 
 def run_agent(prompt):
     """Run Claude Code headless. Returns (exit_code, output, error, timed_out)."""
     p = subprocess.Popen(
-        ["claude", "-p", "--permission-mode", "acceptEdits", "--allowedTools", ALLOWED_TOOLS],
+        agent_command(),
         cwd=REPO_DIR, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         text=True, start_new_session=True,
     )
@@ -92,9 +135,24 @@ def run_agent(prompt):
         out, err = p.communicate(prompt, timeout=TIMEOUT_SECONDS)
         return p.returncode, out, err, False
     except subprocess.TimeoutExpired:
+        if USE_DOCKER:
+            subprocess.run(["docker", "kill", "factory-agent"], capture_output=True)
         os.killpg(p.pid, signal.SIGKILL)   # stop the agent and everything it started
         out, err = p.communicate()
         return -1, out or "", err or "", True
+
+
+def run_tests():
+    """Run the tests ourselves. In Docker: in a container without any network."""
+    cmd = ["python", "-m", "pytest", "chess/tests", "-q"]
+    if USE_DOCKER:
+        cmd = container("factory-tests", "none", AGENT_IMAGE, *cmd)
+    try:
+        t = subprocess.run(cmd, cwd=REPO_DIR, capture_output=True, text=True, timeout=600)
+        return t.returncode == 0, (t.stdout + t.stderr)[-3000:]
+    except subprocess.TimeoutExpired:
+        subprocess.run(["docker", "kill", "factory-tests"], capture_output=True)
+        return False, "The tests ran for more than 10 minutes and were stopped."
 
 
 def parse_status(text):
@@ -105,24 +163,24 @@ def parse_status(text):
     return "stuck", "The agent did not end with a STATUS line."
 
 
-def runner_checks(branch):
-    """Do not trust the agent: check for a real change and run the tests ourselves."""
+def runner_checks(task, branch):
+    """Do not trust the agent: the runner commits, checks for a real change and runs the tests itself."""
     if sh("git", "status", "--porcelain"):
         sh("git", "add", "-A")
-        sh("git", "commit", "-m", f"{branch}: changes the agent did not commit")
+        sh("git", "commit", "-m", f"Issue #{task.number}: {task.title}")
     commits = int(sh("git", "rev-list", "--count", "origin/main..HEAD"))
     changed = [l.split("\t") for l in sh("git", "diff", "--name-status", "origin/main...HEAD").splitlines() if l]
     flagged = sorted({
         f[1] for f in changed
         if (f[0][0] in "MDR" and "tests/" in f[1]) or f[1].startswith(".github/")
     })
-    t = subprocess.run(TEST_CMD, cwd=REPO_DIR, capture_output=True, text=True, timeout=600)
+    passed, test_output = run_tests()
     return {
         "commits": commits,
         "changed_files": [f[-1] for f in changed],
         "flagged_files": flagged,
-        "tests_passed": t.returncode == 0,
-        "test_output": (t.stdout + t.stderr)[-3000:],
+        "tests_passed": passed,
+        "test_output": test_output,
     }
 
 
@@ -134,14 +192,14 @@ def work(task):
         prepare_branch(branch)
         code, out, err, timed_out = run_agent(build_prompt(task))
         if timed_out:
-            status, detail = "stuck", f"The agent ran for more than {TIMEOUT_SECONDS // 60} minutes and was stopped."
+            status, detail = "stuck", f"The agent ran for more than {TIMEOUT_SECONDS} seconds ({TIMEOUT_SECONDS / 60:g} min) and was stopped."
         elif code != 0:
             status, detail = "stuck", f"The agent exited with code {code}: {err.strip()[-500:]}"
         else:
             status, detail = parse_status(out)
         result["summary"] = re.sub(r"\n?.*STATUS:.*\s*$", "", out.strip())[-6000:]
 
-        checks = runner_checks(branch)
+        checks = runner_checks(task, branch)
         result.update(checks)
         if status == "done" and checks["commits"] == 0:
             status, detail = "stuck", "The agent said DONE, but there is no change in the code."
@@ -161,7 +219,7 @@ def work(task):
 
 @app.get("/health")
 def health():
-    return {"busy": state["current"] is not None, "current": state["current"]}
+    return {"busy": state["current"] is not None, "current": state["current"], "docker": USE_DOCKER}
 
 
 @app.post("/task", status_code=202)
