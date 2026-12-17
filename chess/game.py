@@ -87,6 +87,7 @@ def play(
     time_limit=None,
     clock=time.monotonic,
     stats_path=None,
+    computer=None,
 ):
     """Run the game loop until the game is over, a player types 'quit' or input ends.
 
@@ -98,17 +99,23 @@ def play(
     the starting position with white to move). `render` turns a board into
     text (default: plain Unicode text). `time_limit` is the starting time in
     seconds on each player's clock (None: untimed game). `clock` returns the
-    current time in seconds; tests can pass a fake clock.
+    current time in seconds; tests can pass a fake clock. `computer` is an
+    optional ComputerOpponent that plays its colour; its moves are announced
+    like "Black plays e7 e5".
     """
     if stats_path is not None:
         output(format_stats(load_stats(stats_path)))
-    result = _run_game(input_func, output, board, player, render, time_limit, clock)
+    result = _run_game(
+        input_func, output, board, player, render, time_limit, clock, computer
+    )
     if result is not None and stats_path is not None:
         save_result(result, stats_path)
     return result
 
 
-def _run_game(input_func, output, board, player, render, time_limit, clock):
+def _run_game(
+    input_func, output, board, player, render, time_limit, clock, computer=None
+):
     """The game loop itself; returns the result, or None if the game was quit."""
     if board is None:
         board = starting_board()
@@ -118,6 +125,16 @@ def _run_game(input_func, output, board, player, render, time_limit, clock):
     if result:
         return result
     while True:
+        if computer is not None and player == computer.color:
+            from_square, to_square = computer.choose_move(board)
+            output(f"{player.capitalize()} plays {from_square} {to_square}")
+            board = make_move(board, from_square, to_square)
+            output(render(board))
+            player = BLACK if player == WHITE else WHITE
+            result = announce(board, player, output)
+            if result:
+                return result
+            continue
         if chess_clock:
             output(chess_clock.display())
             chess_clock.start()
